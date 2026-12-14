@@ -1,0 +1,183 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>GNSS通信監視 V2 操作手順書</title><style>
+*{box-sizing:border-box}body{margin:0;background:#f1f5f8;color:#203243;font-family:system-ui,-apple-system,"Yu Gothic",Meiryo,sans-serif;line-height:1.75}header{background:#18354b;color:white;padding:38px 24px}header div,main,nav{max-width:980px;margin:auto}h1{font-size:clamp(25px,4vw,38px);line-height:1.3;margin:8px 0}header p{color:#c7dce8;margin:0}.eyebrow{font-size:12px;letter-spacing:2px;color:#93d4db;font-weight:700}nav{padding:18px 24px;display:flex;gap:9px 18px;flex-wrap:wrap}nav a{font-size:14px;color:#1d596a;text-decoration:none;font-weight:600}main{padding:0 20px 40px}section{background:#fff;border:1px solid #dce4e9;border-radius:10px;margin-bottom:18px;padding:24px 28px;scroll-margin-top:12px}h2{font-size:23px;border-bottom:2px solid #197b83;padding-bottom:9px;margin:0 0 18px}h3{font-size:17px;margin:20px 0 6px}p{margin:8px 0 15px}table{border-collapse:collapse;width:100%;font-size:14px;table-layout:fixed}th,td{padding:10px 12px;border-bottom:1px solid #dce4e9;text-align:left;overflow-wrap:anywhere}th{background:#e8f0f3}th:first-child{width:37%}tr:nth-child(even){background:#f8fafb}.cmd{position:relative;margin:12px 0 18px;background:#192b3b;border-radius:6px;color:#e5f0f5;padding:34px 14px 12px}pre{margin:0;white-space:pre-wrap;overflow-wrap:anywhere;font:13px/1.65 Consolas,monospace}button{font:inherit;font-size:12px;position:absolute;right:9px;top:7px;background:#355366;border:1px solid #648291;color:white;border-radius:4px;padding:2px 9px;cursor:pointer}code{font-family:Consolas,monospace;font-size:.94em}.num{display:inline-grid;place-items:center;background:#197b83;color:white;border-radius:50%;width:25px;height:25px;margin-right:9px;font-size:13px}.note{border-left:3px solid #ba8238;padding:10px 13px;background:#faf6ec;font-size:14px}.diagram{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin:15px auto;max-width:560px;text-align:center;font-size:14px}.diagram div{border:1px solid #95b9c5;background:#edf5f7;padding:10px;border-radius:6px}.wide{grid-column:span 2}.downloads{display:flex;flex-wrap:wrap;gap:12px}.downloads a{display:block;border:1px solid #a9c4cc;border-radius:6px;padding:12px 16px;text-decoration:none;color:#12636b;font-weight:700}.downloads small{display:block;color:#526775;font-weight:400}details{margin:10px 0}summary{cursor:pointer;font-weight:600}footer{text-align:center;color:#597182;font-size:12px;padding:10px 20px 30px}@media(max-width:600px){section{padding:17px}main{padding:0 10px}th,td{padding:7px;font-size:12px}h2{font-size:20px}}@media print{body{background:white}header{background:white;color:#18354b;padding:10px 0}header p,.eyebrow{color:#18354b}nav,button{display:none}section{border:none;padding:12px 0}.cmd{background:#f2f4f5;color:black;padding:10px;break-inside:avoid}h2,h3{break-after:avoid}tr{break-inside:avoid}}
+</style></head><body><header><div><div class="eyebrow">GaaS / TECHNICAL OPERATIONS</div><h1>GNSS通信監視 V2 操作手順書</h1><p>Raspberry Pi｜導入・監視・ログ回収・再利用</p></div></header><nav><a href="#overview">概要</a><a href="#files">ファイル</a><a href="#install">導入</a><a href="#operate">監視中</a><a href="#recover">停止・回収</a><a href="#logs">ログ説明</a><a href="#limits">注意事項</a><a href="#source">ソース</a></nav><main><section id="overview"><h2>01　概要・監視条件</h2><p>鳥取20号機で使用した GNSS Communication Monitor V2 の導入・運用手順。Raspberry Pi の eth0 で主機・副機との通信を記録する。ロボットアプリや GNSS 設定は変更しない。</p><div class="diagram"><div>主機 GNSS<br>192.168.39.15<br>TCP 8620</div><div>副機 GNSS<br>192.168.39.18<br>TCP 8621</div><div class="wide">↓　スイッチングHUB　↓</div><div class="wide">Raspberry Pi / eth0<br>gnss_monitor_2.service → gnss_monitor_2.sh<br>↓ /var/log/gnss_monitor/</div></div><table><thead><tr><th>項目</th><th>内容</th></tr></thead><tbody><tr><td>監視対象</td><td>eth0、主機・副機 TCP、ICMP、ARP</td></tr><tr><td>記録周期</td><td>Ping 200ms、LAN・TCPソケット 1秒、NIC詳細・経路・負荷 5秒</td></tr><tr><td>PCAP</td><td>全長取得、20MB × 最大50ファイル／セッション（循環）</td></tr><tr><td>セッション</td><td>起動から1時間ごとに新規ディレクトリ</td></tr><tr><td>容量管理</td><td>約3GB、空き2GB未満で停止、7日超の旧セッション削除。60秒ごとに確認</td></tr><tr><td>時刻</td><td>UTC。日本時間は＋9時間</td></tr><tr><td>自動起動</td><td>systemd。異常終了時は10秒後に再起動（回数制限あり）</td></tr></tbody></table><p class="note">容量は厳密な上限ではない。切り替え時の短いキャプチャ空白、電源断による末尾欠損があり得る。監視は調査対象機体に限定し、終了後は停止する。</p></section><section id="files"><h2>02　使用ファイル</h2><p>以下の2ファイルをHTMLと同じフォルダに置くと、このページからも開けます。Raspberry Pi の <code>~/Downloads/</code> に転送してください。</p><div class="downloads"><a href="gnss_monitor_2.sh" download>gnss_monitor_2.sh <small>監視スクリプト</small></a><a href="gnss_monitor_2.service" download>gnss_monitor_2.service <small>自動起動設定</small></a></div><p>元のV2を変更せず再配布。Bash構文チェック済み。今回の実機再試験は未実施。</p></section><section id="install"><h2>03　初回導入・自動起動</h2><article><h3><span class="num">1</span>事前確認</h3><p>停止状態で作業し、IPアドレス、LANインターフェース、空き容量と時刻同期を確認します。別機体では監視対象が同じか確認してください。</p><div class="cmd"><button onclick="copyCode(this)">コピー</button><pre>ip -br addr
+ip route get 192.168.39.15
+ip route get 192.168.39.18
+df -h
+timedatectl status</pre></div></article><article><h3><span class="num">2</span>必要パッケージ</h3><p>未導入の場合に実行します。</p><div class="cmd"><button onclick="copyCode(this)">コピー</button><pre>sudo apt update
+sudo apt install -y tcpdump iputils-ping ethtool iproute2</pre></div></article><article><h3><span class="num">3</span>旧監視を停止</h3><p>旧版またはV2がすでに登録済みの場合に実行。未導入なら該当サービスが見つからない旨の表示は正常です。</p><div class="cmd"><button onclick="copyCode(this)">コピー</button><pre>sudo systemctl disable --now gnss-monitor.service
+sudo systemctl stop gnss_monitor_2.service</pre></div></article><article><h3><span class="num">4</span>ファイルを配置</h3><p>ダウンロードした2ファイルが ~/Downloads にある前提です。</p><div class="cmd"><button onclick="copyCode(this)">コピー</button><pre>sudo install -m 755 ~/Downloads/gnss_monitor_2.sh /usr/local/bin/gnss_monitor_2.sh
+sudo install -m 644 ~/Downloads/gnss_monitor_2.service /etc/systemd/system/gnss_monitor_2.service
+bash -n /usr/local/bin/gnss_monitor_2.sh</pre></div></article><article><h3><span class="num">5</span>監視開始・自動起動登録</h3><p>Piが再起動しても監視を開始します。</p><div class="cmd"><button onclick="copyCode(this)">コピー</button><pre>sudo systemctl daemon-reload
+sudo systemctl enable --now gnss_monitor_2.service</pre></div></article><article><h3><span class="num">6</span>動作確認</h3><p>active (running)、enabled、ログが生成・増加していることを確認します。</p><div class="cmd"><button onclick="copyCode(this)">コピー</button><pre>systemctl is-active gnss_monitor_2.service
+systemctl is-enabled gnss_monitor_2.service
+sudo systemctl status gnss_monitor_2.service --no-pager
+sudo journalctl -u gnss_monitor_2.service -n 30 --no-pager
+sudo ls -lh /var/log/gnss_monitor/
+sudo du -sh /var/log/gnss_monitor/</pre></div></article></section><section id="operate"><h2>04　監視中の確認</h2><div class="cmd"><button onclick="copyCode(this)">コピー</button><pre>sudo du -sh /var/log/gnss_monitor/
+sudo du -sh /var/log/gnss_monitor/*
+df -h
+timedatectl status
+sudo journalctl -u gnss_monitor_2.service -n 30 --no-pager</pre></div><p>前回の実績は約6.5時間で約289MB、圧縮後約39MB。11.5時間なら単純換算で約511MB、圧縮後約69MB。実際の容量は通信量に依存します。</p><p>空き容量不足や容量管理失敗で正常終了した場合、Restart=on-failure では自動再起動しません。空き容量を確認後、必要に応じて手動起動してください。</p></section><section id="recover"><h2>05　監視終了・ログ回収</h2><article><h3><span class="num">1</span>停止・自動起動解除</h3><p>ログ圧縮前に停止します。</p><div class="cmd"><button onclick="copyCode(this)">コピー</button><pre>sudo systemctl disable --now gnss_monitor_2.service
+systemctl is-active gnss_monitor_2.service
+systemctl is-enabled gnss_monitor_2.service</pre></div></article><p class="note">期待する表示：inactive / disabled。旧版も動作していないことを確認してください。</p><div class="cmd"><button onclick="copyCode(this)">コピー</button><pre>systemctl is-active gnss-monitor.service
+systemctl is-enabled gnss-monitor.service</pre></div><article><h3><span class="num">2</span>ログを圧縮</h3><p>空き容量を確認し、機体名と日時を含むアーカイブを作成します。同じターミナルでまとめて実行してください。</p><div class="cmd"><button onclick="copyCode(this)">コピー</button><pre>df -h
+mkdir -p ~/Downloads
+ARCHIVE=&quot;$HOME/Downloads/gnss_monitor_$(hostname)_$(date +%Y%m%d_%H%M%S).tar.gz&quot;
+sudo tar -czf &quot;$ARCHIVE&quot; -C /var/log gnss_monitor &amp;&amp; sudo chown &quot;$(id -u):$(id -g)&quot; &quot;$ARCHIVE&quot;
+ls -lh &quot;$ARCHIVE&quot;
+tar -tzf &quot;$ARCHIVE&quot; &gt; /dev/null &amp;&amp; echo &quot;Archive OK&quot;</pre></div></article><article><h3><span class="num">3</span>サービス・時刻同期ログを保存</h3><p>アプリログとの時刻照合や再起動の確認に使います。</p><div class="cmd"><button onclick="copyCode(this)">コピー</button><pre>sudo journalctl -u gnss_monitor_2.service --utc --no-pager &gt; ~/Downloads/gnss_service.log
+sudo journalctl -u systemd-timesyncd --utc --no-pager &gt; ~/Downloads/ntp_sync.log</pre></div></article><article><h3><span class="num">4</span>PCへ転送</h3><p>tar.gz、gnss_service.log、ntp_sync.log を回収します。別途、同じ期間のロボットアプリログ・テレメトリCSVも保存してください。</p></article><article><h3><span class="num">5</span>回収確認後に削除</h3><p>PCでアーカイブが正常に展開できること、監視が停止していることを確認した場合に限り実行します。</p><div class="cmd"><button onclick="copyCode(this)">コピー</button><pre>sudo rm -rf -- /var/log/gnss_monitor/
+df -h</pre></div></article><p class="note">削除対象は監視ログのみ。スクリプト・サービスは残します。Downloads内の圧縮ファイルはPCへの転送を確認した後、必要に応じて個別に削除してください。</p><article><h3><span class="num">6</span>次回の監視再開</h3><p>再インストールは不要です。</p><div class="cmd"><button onclick="copyCode(this)">コピー</button><pre>sudo systemctl enable --now gnss_monitor_2.service</pre></div></article></section><section id="logs"><h2>06　取得ログと解析用途</h2><table><thead><tr><th>項目</th><th>内容</th></tr></thead><tbody><tr><td>gnss.pcap00 等</td><td>Wireshark用。SEQ、ACK、Window、TCP再送、フラグ、NMEA本文を確認</td></tr><tr><td>ping_main.log / ping_sub.log</td><td>主副それぞれのICMP疎通・応答時間</td></tr><tr><td>lan_stats.log</td><td>NICのパケット数、エラー、破棄</td></tr><tr><td>tcp_socket.log</td><td>接続状態、Recv-Q、Send-Q、Pi側のTCP統計</td></tr><tr><td>ethtool_periodic.log</td><td>CRC/FCS、DMA、受信取りこぼし等（ドライバ依存）</td></tr><tr><td>ethtool_link.log</td><td>開始時の速度・Duplex・リンク状態</td></tr><tr><td>ethtool_start.log / ethtool_end.log</td><td>NIC詳細統計の開始・終了差分</td></tr><tr><td>ip_start.log / ip_end.log</td><td>LAN統計の開始・終了差分</td></tr><tr><td>network_route.log</td><td>ルーティング、ARP/MACの変化</td></tr><tr><td>system_load.log</td><td>CPU、ロードアベレージ、メモリ</td></tr><tr><td>kernel.log</td><td>リンクダウン・ドライバ異常など</td></tr><tr><td>tcpdump.log</td><td>キャプチャ終了統計・エラー</td></tr><tr><td>start_time.log / end_time.log</td><td>監視セッションの時刻</td></tr></tbody></table><h3>Wiresharkでの表示フィルタ例</h3><div class="cmd"><button onclick="copyCode(this)">コピー</button><pre>ip.addr == 192.168.39.18 &amp;&amp; tcp.port == 8621
+ip.addr == 192.168.39.15 &amp;&amp; tcp.port == 8620
+tcp.analysis.duplicate_ack || tcp.analysis.retransmission || tcp.analysis.lost_segment</pre></div><p>上の3行はそれぞれ独立した表示フィルタです。SEQ/ACKの実値は相対シーケンス番号表示を解除するか raw フィールドを確認してください。Wiresharkの解析ラベルは推定であり、キャプチャ欠損やオフロードの影響も考慮します。</p></section><section id="limits"><h2>07　注意事項・ミラーリングとの違い</h2><p>V2はPi自身のeth0を監視するもので、TL-SG105Eのミラーポートを監視する別スクリプトではありません。GNSS送信側で実際に送られた全パケットやHUB内部の破棄を直接確認することはできません。両地点を比較する場合は別途ミラー側のキャプチャを実施します。</p><p>V2には nstat、netstat、EEEの定期監視は含まれていません。必要に応じて以下を別途取得します（設定は変更しません）。</p><div class="cmd"><button onclick="copyCode(this)">コピー</button><pre>sudo ethtool eth0
+sudo ethtool --show-eee eth0
+nstat -az
+netstat -s</pre></div><p>netstatは未インストールの場合があります。PCAPには位置情報を含むNMEA本文が含まれるため、外部共有時には取り扱いに注意してください。</p><p class="note">監視は通信異常の調査用であり、走行安全監視やTCPタイムアウトの設定を変更するものではありません。サービスが停止してもロボットアプリを停止する設計ではありません。</p></section><section id="source"><h2>08　ソース全文（参照用）</h2><details><summary>gnss_monitor_2.sh</summary><div class="cmd"><button onclick="copyCode(this)">コピー</button><pre>#!/bin/bash
+set -u
+export TZ=UTC LC_ALL=C
+MAIN_IP=192.168.39.15
+SUB_IP=192.168.39.18
+IFACE=eth0
+ROOT=/var/log/gnss_monitor
+MAX_BYTES=3000000000
+MIN_FREE=2000000000
+SESSION_SECONDS=3600
+umask 027
+mkdir -p &quot;$ROOT&quot; || exit 1
+for cmd in ping tcpdump ip ethtool ss journalctl free df du flock find sort awk; do
+  command -v &quot;$cmd&quot; &gt;/dev/null || { echo &quot;Missing: $cmd&quot; &gt;&amp;2; exit 1; }
+done
+exec 9&gt;/run/gnss-monitor.lock
+flock -n 9 || exit 1
+PIDS=()
+DIR=&#x27;&#x27;
+cleanup() {
+  if ((${#PIDS[@]})); then
+    kill &quot;${PIDS[@]}&quot; 2&gt;/dev/null || :
+    wait &quot;${PIDS[@]}&quot; 2&gt;/dev/null || :
+  fi
+  PIDS=()
+  if [[ -n &quot;$DIR&quot; ]]; then
+    ip -s link show &quot;$IFACE&quot; &gt; &quot;$DIR/ip_end.log&quot; 2&gt;&amp;1
+    ethtool -S &quot;$IFACE&quot; &gt; &quot;$DIR/ethtool_end.log&quot; 2&gt;&amp;1
+    date -Ins &gt; &quot;$DIR/end_time.log&quot;
+  fi
+}
+trap cleanup EXIT
+trap &#x27;exit 0&#x27; INT TERM
+# Only remove timestamp-named session directories, never the active session.
+prune() {
+  local d used
+  local -a dirs=()
+  while IFS= read -r d; do dirs+=(&quot;$d&quot;); done &lt; &lt;(find &quot;$ROOT&quot; -mindepth 1 -maxdepth 1 -type d -printf &#x27;%f\n&#x27; | grep -E &#x27;^[0-9]{8}_[0-9]{6}(_[A-Za-z0-9]+)?$&#x27; | sort)
+  for d in &quot;${dirs[@]}&quot;; do
+    [[ &quot;$ROOT/$d&quot; == &quot;$DIR&quot; ]] &amp;&amp; continue
+    if [[ -n $(find &quot;$ROOT/$d&quot; -maxdepth 0 -mmin +10080 -print) ]]; then
+      rm -rf -- &quot;$ROOT/$d&quot; || return 1
+      echo &quot;Expired session removed: $d&quot;
+    fi
+  done
+  used=$(du -s -B1 &quot;$ROOT&quot; | awk &#x27;{print $1}&#x27;)
+  [[ &quot;$used&quot; =~ ^[0-9]+$ ]] || return 1
+  for d in &quot;${dirs[@]}&quot;; do
+    ((used &lt; MAX_BYTES)) &amp;&amp; break
+    [[ &quot;$ROOT/$d&quot; == &quot;$DIR&quot; || ! -d &quot;$ROOT/$d&quot; ]] &amp;&amp; continue
+    rm -rf -- &quot;$ROOT/$d&quot; || return 1
+    echo &quot;Old session removed: $d&quot;
+    used=$(du -s -B1 &quot;$ROOT&quot; | awk &#x27;{print $1}&#x27;)
+    [[ &quot;$used&quot; =~ ^[0-9]+$ ]] || return 1
+  done
+  ((used &lt; MAX_BYTES)) || return 1
+}
+space_ok() {
+  local avail
+  avail=$(df -B1 --output=avail &quot;$ROOT&quot; | tail -n 1 | tr -d &#x27; &#x27;)
+  [[ &quot;$avail&quot; =~ ^[0-9]+$ ]] &amp;&amp; ((avail &gt;= MIN_FREE))
+}
+while true; do
+  space_ok || { echo &#x27;Low disk space: monitoring stopped&#x27;; exit 0; }
+  prune || { echo &#x27;Log capacity check failed: monitoring stopped&#x27;; exit 0; }
+  DIR=$(mktemp -d &quot;$ROOT/$(date +%Y%m%d_%H%M%S)_XXXXXX&quot;) || exit 1
+  chmod 750 &quot;$DIR&quot;
+  echo &quot;Log directory: $DIR&quot;
+  date -Ins &gt; &quot;$DIR/start_time.log&quot;
+  ip -s link show &quot;$IFACE&quot; &gt; &quot;$DIR/ip_start.log&quot; 2&gt;&amp;1
+  ethtool &quot;$IFACE&quot; &gt; &quot;$DIR/ethtool_link.log&quot; 2&gt;&amp;1
+  ethtool -S &quot;$IFACE&quot; &gt; &quot;$DIR/ethtool_start.log&quot; 2&gt;&amp;1
+  ping -I &quot;$IFACE&quot; -n -D -O -i 0.2 &quot;$MAIN_IP&quot; &gt; &quot;$DIR/ping_main.log&quot; 2&gt;&amp;1 &amp; PIDS+=($!)
+  ping -I &quot;$IFACE&quot; -n -D -O -i 0.2 &quot;$SUB_IP&quot; &gt; &quot;$DIR/ping_sub.log&quot; 2&gt;&amp;1 &amp; PIDS+=($!)
+  tcpdump -i &quot;$IFACE&quot; -p -nn -s 0 -U -C 20 -W 50 -Z root -w &quot;$DIR/gnss.pcap&quot; &quot;arp or ((host $MAIN_IP or host $SUB_IP) and (tcp port 8620 or tcp port 8621 or icmp))&quot; &gt; &quot;$DIR/tcpdump.log&quot; 2&gt;&amp;1 &amp; PIDS+=($!)
+  (
+    while true; do
+      date -Ins
+      ip -s link show &quot;$IFACE&quot;
+      sleep 1
+    done
+  ) &gt; &quot;$DIR/lan_stats.log&quot; 2&gt;&amp;1 &amp; PIDS+=($!)
+  (
+    while true; do
+      date -Ins
+      ss -tinm &#x27;( sport = :8620 or sport = :8621 or dport = :8620 or dport = :8621 )&#x27;
+      sleep 1
+    done
+  ) &gt; &quot;$DIR/tcp_socket.log&quot; 2&gt;&amp;1 &amp; PIDS+=($!)
+  (
+    while true; do
+      date -Ins
+      ethtool -S &quot;$IFACE&quot;
+      sleep 5
+    done
+  ) &gt; &quot;$DIR/ethtool_periodic.log&quot; 2&gt;&amp;1 &amp; PIDS+=($!)
+  (
+    while true; do
+      date -Ins
+      ip route get &quot;$MAIN_IP&quot;
+      ip route get &quot;$SUB_IP&quot;
+      ip neigh show
+      sleep 5
+    done
+  ) &gt; &quot;$DIR/network_route.log&quot; 2&gt;&amp;1 &amp; PIDS+=($!)
+  (
+    while true; do
+      date -Ins
+      grep &#x27;^cpu &#x27; /proc/stat
+      cat /proc/loadavg
+      free -b
+      sleep 5
+    done
+  ) &gt; &quot;$DIR/system_load.log&quot; 2&gt;&amp;1 &amp; PIDS+=($!)
+  journalctl -k -f -n 0 -o short-iso-precise &gt; &quot;$DIR/kernel.log&quot; 2&gt;&amp;1 &amp; PIDS+=($!)
+  start=$SECONDS
+  next_check=$((SECONDS+60))
+  while ((SECONDS-start &lt; SESSION_SECONDS)); do
+    for pid in &quot;${PIDS[@]}&quot;; do
+      kill -0 &quot;$pid&quot; 2&gt;/dev/null || { echo &quot;Worker exited: $pid ($DIR)&quot; &gt;&amp;2; exit 1; }
+    done
+    if ((SECONDS &gt;= next_check)); then
+      space_ok || { echo &#x27;Low disk space: monitoring stopped&#x27;; exit 0; }
+      prune || { echo &#x27;Log capacity check failed: monitoring stopped&#x27;; exit 0; }
+      next_check=$((SECONDS+60))
+    fi
+    sleep 1
+  done
+  cleanup
+  DIR=&#x27;&#x27;
+done</pre></div></details><details><summary>gnss_monitor_2.service</summary><div class="cmd"><button onclick="copyCode(this)">コピー</button><pre>[Unit]
+Description=GNSS Communication Monitor V2
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+ExecStart=/bin/bash /usr/local/bin/gnss_monitor_2.sh
+Restart=on-failure
+RestartSec=10
+KillMode=control-group
+TimeoutStopSec=20
+Nice=5
+
+[Install]
+WantedBy=multi-user.target</pre></div></details></section></main><footer>GNSS Monitor V2 / 2026-12-02版の運用手順</footer><script>async function copyCode(b){const p=b.parentElement.querySelector('pre');try{await navigator.clipboard.writeText(p.textContent)}catch(e){const t=document.createElement('textarea');t.value=p.textContent;document.body.appendChild(t);t.select();const ok=document.execCommand('copy');t.remove();if(!ok){b.textContent='手動で選択';return}}b.textContent='コピー済み';setTimeout(()=>b.textContent='コピー',1500)}</script></body></html>

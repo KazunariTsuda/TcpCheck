@@ -1,0 +1,18 @@
+[Unit]
+Description=GNSS Communication Monitor V2
+Wants=network-online.target
+After=network-online.target
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+ExecStart=/bin/bash /usr/local/bin/gnss_monitor_2.sh
+Restart=on-failure
+RestartSec=10
+KillMode=control-group
+TimeoutStopSec=20
+Nice=5
+
+[Install]
+WantedBy=multi-user.target
