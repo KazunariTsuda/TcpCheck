@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="ja">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>GNSS TCP キャプチャ手順</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+JP:wght@400;500;700&family=IBM+Plex+Mono:wght@400;500&display=swap">
+<style>
+:root {
+  --bg: #f6f7f5;
+  --surface: #ffffff;
+  --fg: #1d2420;
+  --muted: #5a665f;
+  --line: #c9d0cb;
+  --prep: #0b7a5c;
+  --prep-bg: #e2f2ea;
+  --run: #2b5ea8;
+  --run-bg: #e3ebf7;
+  --get: #8a5a12;
+  --get-bg: #f7efdf;
+  --ana: #6a4c9c;
+  --ana-bg: #ece6f5;
+  --warn: #a35a00;
+  --warn-bg: #fbefdc;
+  --err: #b3261e;
+  --err-bg: #f9e3e1;
+  --font-body: "IBM Plex Sans JP", "Hiragino Sans", "Yu Gothic", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #121614; --surface: #1a201d; --fg: #e3e8e4; --muted: #9aa6a0; --line: #35403a;
+    --prep: #4cc79f; --prep-bg: #173327; --run: #7fa8e8; --run-bg: #1b2738;
+    --get: #e0b56a; --get-bg: #3a2a12; --ana: #b39ae0; --ana-bg: #2a2238;
+    --warn: #f0a94a; --warn-bg: #3a2a12; --err: #f08a82; --err-bg: #3b1d1a;
+    color-scheme: dark;
+  }
+}
+body {
+  background: var(--bg); color: var(--fg); font-family: var(--font-body); font-size: 15px; line-height: 1.7;
+  padding-left: max(16px, env(safe-area-inset-left, 0px));
+  padding-right: max(16px, env(safe-area-inset-right, 0px));
+  padding-block: 32px 64px;
+  margin: 0;
+}
+main { max-width: 920px; margin: 0 auto; display: grid; gap: 28px; }
+header { display: grid; gap: 8px; }
+.eyebrow { font-family: var(--font-mono); font-size: 12px; letter-spacing: .08em; color: var(--muted); text-transform: uppercase; }
+h1 { font-size: 28px; line-height: 1.3; margin: 0; text-wrap: balance; font-weight: 700; }
+h2 { font-size: 18px; margin: 0; }
+p { margin: 0; max-width: 68ch; }
+.lead { color: var(--muted); }
+code, .mono { font-family: var(--font-mono); font-size: .88em; }
+a { color: var(--run); }
+
+.overview { display: flex; flex-wrap: wrap; gap: 6px; }
+.overview > div {
+  flex: 1 1 140px; min-width: 0; border-radius: 6px; padding: 10px 12px;
+  border: 1px solid var(--line); background: var(--surface); display: grid; gap: 2px;
+}
+.overview b { font-size: 14px; }
+.overview span { font-size: 12px; color: var(--muted); }
+.overview .p { border-top: 4px solid var(--prep); }
+.overview .r { border-top: 4px solid var(--run); }
+.overview .g { border-top: 4px solid var(--get); }
+.overview .a { border-top: 4px solid var(--ana); }
+
+.note {
+  border: 1px solid var(--line); border-left: 4px solid var(--warn); background: var(--warn-bg);
+  border-radius: 6px; padding: 12px 14px; display: grid; gap: 4px; max-width: 72ch;
+}
+.note b { color: var(--warn); font-weight: 500; }
+.note p { color: var(--fg); font-size: 14px; }
+
+.phase {
+  border: 1px solid var(--line); border-radius: 8px; background: var(--surface); overflow: hidden;
+}
+.phase > .head {
+  padding: 14px 18px; display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: baseline;
+  border-left: 6px solid var(--c); background: var(--cbg);
+}
+.phase > .head h2 { margin: 0; font-size: 18px; }
+.phase > .head .who { font-family: var(--font-mono); font-size: 13px; color: var(--c); }
+.phase.p { --c: var(--prep); --cbg: var(--prep-bg); }
+.phase.r { --c: var(--run); --cbg: var(--run-bg); }
+.phase.g { --c: var(--get); --cbg: var(--get-bg); }
+.phase.a { --c: var(--ana); --cbg: var(--ana-bg); }
+
+ol.steps { list-style: none; margin: 0; padding: 6px 0; counter-reset: s; }
+ol.steps > li {
+  counter-increment: s; display: grid; grid-template-columns: 32px minmax(0, 1fr);
+  gap: 4px 14px; padding: 12px 18px; border-top: 1px solid var(--line);
+}
+ol.steps > li:first-child { border-top: none; }
+ol.steps > li::before {
+  content: counter(s); font-family: var(--font-mono); font-size: 12px; color: var(--c);
+  border: 1.5px solid var(--c); border-radius: 50%; width: 22px; height: 22px;
+  display: grid; place-items: center; margin-top: 2px;
+}
+.what { display: grid; gap: 8px; min-width: 0; }
+.what > b { font-weight: 500; }
+.what .sub { font-size: 13.5px; color: var(--muted); }
+.pre {
+  margin: 0; padding: 10px 12px; border-radius: 6px; background: var(--bg); border: 1px solid var(--line);
+  font-family: var(--font-mono); font-size: 12.5px; line-height: 1.55; overflow-x: auto; white-space: pre;
+}
+.tag {
+  display: inline-block; font-family: var(--font-mono); font-size: 11.5px; padding: 1px 8px;
+  border-radius: 4px; background: var(--cbg); color: var(--c); width: fit-content;
+}
+.ok { background: var(--prep-bg); color: var(--prep); }
+.bad { background: var(--err-bg); color: var(--err); }
+.arrow { text-align: center; color: var(--muted); font-size: 12px; }
+.arrow::before { content: "▼"; display: block; }
+
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+table { border-collapse: collapse; width: 100%; min-width: 560px; font-size: 14px; }
+th, td { text-align: left; vertical-align: top; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+th { font-size: 12px; color: var(--muted); font-weight: 500; letter-spacing: .04em; }
+tr:last-child td { border-bottom: none; }
+td code { white-space: nowrap; }
+
+footer { color: var(--muted); font-size: 13px; max-width: 68ch; }
+
+@media (max-width: 640px) {
+  ol.steps > li { grid-template-columns: 26px minmax(0, 1fr); }
+}
+</style>
+
+<main>
+  <header>
+    <div class="eyebrow">TcpCheck / GNSS TCP capture</div>
+    <h1>導入から WinSCP 回収・Wireshark 解析まで</h1>
+    <p class="lead">
+      ラズパイで GNSS 主機・副機のパケットを自動記録し、PC へ取り出して Wireshark で見る手順です。
+      Harvest へのアップロードは使いません。
+    </p>
+  </header>
+
+  <section class="overview" aria-label="流れ">
+    <div class="p"><b>1. 準備</b><span>クローン・tcpdump・eth1</span></div>
+    <div class="r"><b>2. 導入</b><span>install で自動実行</span></div>
+    <div class="g"><b>3. 回収</b><span>WinSCP で PCAP</span></div>
+    <div class="a"><b>4. 解析</b><span>Wireshark で開く</span></div>
+  </section>
+
+  <aside class="note">
+    <b>前提</b>
+    <p>
+      記録対象は主機 <code>192.168.39.15</code> と副機 <code>192.168.39.18</code> です。
+      ミラー用 USB-LAN は機体 LAN（<code>eth0</code>）ではなく、別口（例: <code>eth1</code>）を使います。
+      Raspberry Pi Connect だけではファイル転送できません。回収は同一ネットワーク上の WinSCP（SFTP）で行います。
+    </p>
+  </aside>
+
+  <div class="phase p">
+    <div class="head">
+      <h2>準備</h2>
+      <span class="who">ラズパイ</span>
+    </div>
+    <ol class="steps">
+      <li>
+        <div class="what">
+          <b>TcpCheck をクローンする</b>
+          <p class="sub">未取得の場合のみ。すでに <code>~/TcpCheck</code> があるなら次へ進む。</p>
+          <pre class="pre">git clone https://github.com/KazunariTsuda/TcpCheck.git
+cd ~/TcpCheck</pre>
+        </div>
+      </li>
+      <li>
+        <div class="what">
+          <b>自動実行シェルを同じディレクトリに置く</b>
+          <p class="sub">
+            <code>lan_logger.py</code> と同じ場所に <code>gnss_tcp_capture.sh</code> を置く。
+            gaas-robot の <code>scripts/gnss_tcp_capture.sh</code> をコピーする。
+          </p>
+          <pre class="pre"># 例: PC から scp する場合
+# scp scripts/gnss_tcp_capture.sh pi@&lt;ラズパイ&gt;:~/TcpCheck/
+cd ~/TcpCheck
+ls lan_logger.py gnss_tcp_capture.sh
+chmod +x gnss_tcp_capture.sh</pre>
+        </div>
+      </li>
+      <li>
+        <div class="what">
+          <b>tcpdump を入れる</b>
+          <pre class="pre">sudo apt install tcpdump</pre>
+        </div>
+      </li>
+      <li>
+        <div class="what">
+          <b>ミラー用 USB-LAN を確認する</b>
+          <p class="sub">
+            例では <code>eth1</code>（MAC が <code>6c:6e:07...</code>）が該当。
+            <code>readlink</code> の結果に <code>/usb</code> が含まれていれば合っている。
+          </p>
+          <pre class="pre">ip link
+readlink -f /sys/class/net/eth1/device</pre>
+          <span class="tag ok">使う口: eth1（機体 LAN の eth0 は使わない）</span>
+        </div>
+      </li>
+    </ol>
+  </div>
+
+  <div class="arrow" aria-hidden="true"></div>
+
+  <div class="phase r">
+    <div class="head">
+      <h2>導入（自動実行）</h2>
+      <span class="who">ラズパイ</span>
+    </div>
+    <ol class="steps">
+      <li>
+        <div class="what">
+          <b>systemd に登録してすぐ記録を始める</b>
+          <p class="sub">一度だけ実行する。以降は電源投入のたびに記録が始まる。Harvest には送らない。</p>
+          <pre class="pre">cd ~/TcpCheck
+sudo ./gnss_tcp_capture.sh install</pre>
+        </div>
+      </li>
+      <li>
+        <div class="what">
+          <b>記録中であることを確認する</b>
+          <pre class="pre">journalctl -u gaas-gnss-tcp-capture -f</pre>
+          <p class="sub">
+            <code>Primary 192.168.39.15 / secondary 192.168.39.18 on eth1</code> と
+            <code>Recording to ...</code> が出ていれば記録中。
+            USB-LAN がまだ無いときは挿さるまで待つ。
+          </p>
+        </div>
+      </li>
+      <li>
+        <div class="what">
+          <b>PCAP の保存先</b>
+          <p class="sub">ローカルに残る。回収は WinSCP で行う。</p>
+          <pre class="pre">~/TcpCheck/log/日時_PID/capture_eth1_日時.pcap</pre>
+        </div>
+      </li>
+      <li>
+        <div class="what">
+          <b>（任意）画面で流れだけ見る</b>
+          <p class="sub">ファイルは残らない。別端末で実行する。</p>
+          <pre class="pre">cd ~/TcpCheck
+sudo python3 lan_monitor.py -i eth1 --ip 192.168.39.15 192.168.39.18</pre>
+        </div>
+      </li>
+    </ol>
+  </div>
+
+  <div class="arrow" aria-hidden="true"></div>
+
+  <div class="phase g">
+    <div class="head">
+      <h2>WinSCP で回収</h2>
+      <span class="who">PC + ラズパイ</span>
+    </div>
+    <ol class="steps">
+      <li>
+        <div class="what">
+          <b>記録を止める（必要なデータが揃ったら）</b>
+          <p class="sub">自動実行を外し、実行中の記録を止める。PCAP はそのまま残る。</p>
+          <pre class="pre">cd ~/TcpCheck
+sudo ./gnss_tcp_capture.sh uninstall</pre>
+        </div>
+      </li>
+      <li>
+        <div class="what">
+          <b>SSH を有効にし、アドレスを控える</b>
+          <pre class="pre">sudo systemctl enable --now ssh
+hostname -I</pre>
+          <p class="sub">PC と同じネットワーク側のアドレスを使う。<code>eth1</code> は記録用で、接続先とは限らない。</p>
+        </div>
+      </li>
+      <li>
+        <div class="what">
+          <b>PCAP を pi ユーザーから読めるようにする</b>
+          <p class="sub"><code>sudo</code> で書いたファイルは root 所有のままなので、WinSCP の前に所有者を変える。</p>
+          <pre class="pre">sudo chown -R pi:pi ~/TcpCheck/log
+ls -lR ~/TcpCheck/log</pre>
+        </div>
+      </li>
+      <li>
+        <div class="what">
+          <b>PC から届くか確認する</b>
+          <pre class="pre">ping 192.168.x.x</pre>
+          <p class="sub">応答が無ければ WinSCP も接続できない。同一ネットワークにしてから続ける。</p>
+        </div>
+      </li>
+      <li>
+        <div class="what">
+          <b>WinSCP を入れる</b>
+          <p class="sub">
+            公式: <a href="https://winscp.net/eng/download.php" target="_blank" rel="noopener">winscp.net/eng/download.php</a>。
+            緑の <code>DOWNLOAD WINSCP</code> を押す。中央のオレンジ Download は広告なので押さない。
+          </p>
+        </div>
+      </li>
+      <li>
+        <div class="what">
+          <b>ログインする</b>
+          <div class="table-wrap" style="border:none;border-radius:0">
+            <table>
+              <thead>
+                <tr><th>項目</th><th>値</th></tr>
+              </thead>
+              <tbody>
+                <tr><td>転送プロトコル</td><td><code>SFTP</code></td></tr>
+                <tr><td>ホスト名</td><td>手順で控えたラズパイのアドレス</td></tr>
+                <tr><td>ポート番号</td><td><code>22</code></td></tr>
+                <tr><td>ユーザ名</td><td><code>pi</code></td></tr>
+                <tr><td>パスワード</td><td>ラズパイの <code>pi</code> のパスワード</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <p class="sub">初回はホスト鍵の確認が出る。接続先がこのラズパイなら受け入れる。</p>
+        </div>
+      </li>
+      <li>
+        <div class="what">
+          <b>PCAP を PC へコピーする</b>
+          <p class="sub">左が PC、右がラズパイ。右側のパスに次を入れて Enter。</p>
+          <pre class="pre">/home/pi/TcpCheck/log</pre>
+          <p class="sub">
+            日付フォルダ内の <code>capture_eth1_*.pcap</code> を、左の保存先へドラッグする。
+            複数あるときは Ctrl を押しながら選んでまとめてドラッグできる。
+          </p>
+        </div>
+      </li>
+    </ol>
+  </div>
+
+  <div class="arrow" aria-hidden="true"></div>
+
+  <div class="phase a">
+    <div class="head">
+      <h2>Wireshark で解析</h2>
+      <span class="who">PC</span>
+    </div>
+    <ol class="steps">
+      <li>
+        <div class="what">
+          <b>PCAP を開く</b>
+          <p class="sub">Wireshark を起動し、コピーした <code>.pcap</code> を開く（File → Open）。</p>
+        </div>
+      </li>
+      <li>
+        <div class="what">
+          <b>主機・副機に絞る</b>
+          <p class="sub">表示フィルタ欄に次を入れて Enter。双方向（送受信）が見える。</p>
+          <pre class="pre">ip.addr == 192.168.39.15 || ip.addr == 192.168.39.18</pre>
+        </div>
+      </li>
+      <li>
+        <div class="what">
+          <b>TCP の再送などを見る</b>
+          <p class="sub">必要に応じてフィルタを足す。ミラー受信側なので再送・重複 ACK・SACK も拾える想定。</p>
+          <pre class="pre">tcp.analysis.retransmission
+tcp.analysis.duplicate_ack
+tcp.analysis.lost_segment</pre>
+        </div>
+      </li>
+      <li>
+        <div class="what">
+          <b>会話単位で見る</b>
+          <p class="sub">Statistics → Conversations → TCP。主機・副機それぞれのフローを一覧できる。</p>
+        </div>
+      </li>
+    </ol>
+  </div>
+
+  <section class="table-wrap" aria-label="コマンド早見">
+    <table>
+      <thead>
+        <tr><th>やりたいこと</th><th>コマンド / 操作</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>自動実行を始める</td>
+          <td><code>sudo ./gnss_tcp_capture.sh install</code></td>
+        </tr>
+        <tr>
+          <td>ログを見る</td>
+          <td><code>journalctl -u gaas-gnss-tcp-capture -f</code></td>
+        </tr>
+        <tr>
+          <td>自動実行を止める</td>
+          <td><code>sudo ./gnss_tcp_capture.sh uninstall</code></td>
+        </tr>
+        <tr>
+          <td>PCAP の場所</td>
+          <td><code>~/TcpCheck/log/</code></td>
+        </tr>
+        <tr>
+          <td>WinSCP で開くパス</td>
+          <td><code>/home/pi/TcpCheck/log</code></td>
+        </tr>
+        <tr>
+          <td>手動で一回だけ記録</td>
+          <td><code>sudo python3 lan_logger.py -i eth1 --ip 192.168.39.15 192.168.39.18</code></td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+
+  <footer>
+    アプリのデプロイでは有効化しない。対象ラズパイ上でシェルを実行して導入・解除する。
+    回収は Harvest ではなく WinSCP（同一ネットワーク）を使う。
+  </footer>
+</main>
+</html>
