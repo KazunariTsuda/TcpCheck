@@ -132,17 +132,17 @@ footer { color: var(--muted); font-size: 13px; max-width: 68ch; }
 <main>
   <header>
     <div class="eyebrow">TcpCheck / GNSS TCP capture</div>
-    <h1>導入から WinSCP 回収・Wireshark 解析まで</h1>
+    <h1>導入から Harvest 回収・Wireshark 解析まで</h1>
     <p class="lead">
-      ラズパイで GNSS 主機・副機のパケットを自動記録し、PC へ取り出して Wireshark で見る手順です。
-      Harvest へのアップロードは使いません。
+      ラズパイで GNSS 主機・副機のパケットを自動記録し、停止時に Harvest Files へ上げてから
+      PC で下ろして Wireshark で見る手順です。ローカルの PCAP も残るので、同一ネットなら WinSCP でも取れます。
     </p>
   </header>
 
   <section class="overview" aria-label="流れ">
     <div class="p"><b>1. 準備</b><span>クローン・tcpdump・eth1</span></div>
     <div class="r"><b>2. 導入</b><span>install で自動実行</span></div>
-    <div class="g"><b>3. 回収</b><span>WinSCP で PCAP</span></div>
+    <div class="g"><b>3. 回収</b><span>停止時に Harvest</span></div>
     <div class="a"><b>4. 解析</b><span>Wireshark で開く</span></div>
   </section>
 
@@ -151,7 +151,9 @@ footer { color: var(--muted); font-size: 13px; max-width: 68ch; }
     <p>
       記録対象は主機 <code>192.168.39.15</code> と副機 <code>192.168.39.18</code> です。
       ミラー用 USB-LAN は機体 LAN（<code>eth0</code>）ではなく、別口（例: <code>eth1</code>）を使います。
-      Raspberry Pi Connect だけではファイル転送できません。回収は同一ネットワーク上の WinSCP（SFTP）で行います。
+      停止・uninstall・シャットダウンで PCAP を gzip して Harvest の
+      <code>gaas-1.0/{environment}/tmp/{robot_id}/</code> へ PUT します。
+      電源断で送れなかった分は、次の起動時に送ります。
     </p>
   </aside>
 
@@ -215,7 +217,7 @@ readlink -f /sys/class/net/eth1/device</pre>
       <li>
         <div class="what">
           <b>systemd に登録してすぐ記録を始める</b>
-          <p class="sub">一度だけ実行する。以降は電源投入のたびに記録が始まる。Harvest には送らない。</p>
+          <p class="sub">一度だけ実行する。以降は電源投入のたびに記録が始まる。停止時に Harvest へ送る。</p>
           <pre class="pre">cd ~/TcpCheck
 sudo ./gnss_tcp_capture.sh install</pre>
         </div>
@@ -234,8 +236,10 @@ sudo ./gnss_tcp_capture.sh install</pre>
       <li>
         <div class="what">
           <b>PCAP の保存先</b>
-          <p class="sub">ローカルに残る。回収は WinSCP で行う。</p>
-          <pre class="pre">~/TcpCheck/log/日時_PID/capture_eth1_日時.pcap</pre>
+          <p class="sub">ローカルにも残る。停止後に gzip して Harvest へ PUT する。</p>
+          <pre class="pre">~/TcpCheck/log/日時_PID/capture_eth1_日時.pcap
+# Harvest:
+# gaas-1.0/{environment}/tmp/{robot_id}/capture_....pcap.gz</pre>
         </div>
       </li>
       <li>
@@ -253,16 +257,33 @@ sudo python3 lan_monitor.py -i eth1 --ip 192.168.39.15 192.168.39.18</pre>
 
   <div class="phase g">
     <div class="head">
-      <h2>WinSCP で回収</h2>
-      <span class="who">PC + ラズパイ</span>
+      <h2>回収（Harvest / 任意で WinSCP）</h2>
+      <span class="who">ラズパイ → PC</span>
     </div>
     <ol class="steps">
       <li>
         <div class="what">
           <b>記録を止める（必要なデータが揃ったら）</b>
-          <p class="sub">自動実行を外し、実行中の記録を止める。PCAP はそのまま残る。</p>
+          <p class="sub">
+            自動実行を外し、実行中の記録を止める。このとき PCAP を gzip して Harvest へ PUT する。
+            ジャーナルに <code>./download_robot_logs.sh /gaas-1.0/...</code> が出る。
+          </p>
           <pre class="pre">cd ~/TcpCheck
-sudo ./gnss_tcp_capture.sh uninstall</pre>
+sudo ./gnss_tcp_capture.sh uninstall
+journalctl -u gaas-gnss-tcp-capture -n 50 --no-pager</pre>
+        </div>
+      </li>
+      <li>
+        <div class="what">
+          <b>開発マシンで Harvest から下ろす</b>
+          <p class="sub">soracom CLI 設定済みの PC で、ジャーナルに出たパスを渡す。保存先は <code>./harvest-logs/</code>。</p>
+          <pre class="pre">./download_robot_logs.sh /gaas-1.0/develop/tmp/{robot_id}/capture_....pcap.gz</pre>
+        </div>
+      </li>
+      <li>
+        <div class="what">
+          <b>（任意）同一ネットワークなら WinSCP でも取れる</b>
+          <p class="sub">ローカル PCAP は残っている。外ネットからは Harvest を使う。</p>
         </div>
       </li>
       <li>
@@ -389,11 +410,15 @@ tcp.analysis.lost_segment</pre>
           <td><code>sudo ./gnss_tcp_capture.sh uninstall</code></td>
         </tr>
         <tr>
-          <td>PCAP の場所</td>
+          <td>PCAP の場所（ローカル）</td>
           <td><code>~/TcpCheck/log/</code></td>
         </tr>
         <tr>
-          <td>WinSCP で開くパス</td>
+          <td>Harvest から下ろす</td>
+          <td><code>./download_robot_logs.sh /gaas-1.0/.../capture_....pcap.gz</code></td>
+        </tr>
+        <tr>
+          <td>WinSCP で開くパス（任意）</td>
           <td><code>/home/pi/TcpCheck/log</code></td>
         </tr>
         <tr>
@@ -406,7 +431,7 @@ tcp.analysis.lost_segment</pre>
 
   <footer>
     アプリのデプロイでは有効化しない。対象ラズパイ上でシェルを実行して導入・解除する。
-    回収は Harvest ではなく WinSCP（同一ネットワーク）を使う。
+    停止時に Harvest Files（tmp）へ上げる。ローカル PCAP も残る。
   </footer>
 </main>
 </html>
