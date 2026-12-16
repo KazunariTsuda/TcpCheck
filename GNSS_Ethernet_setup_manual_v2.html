@@ -1,0 +1,231 @@
+<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>GNSS監視用 Ethernet 割り当て手順</title><style>
+:root{color-scheme:light;--ink:#172b3b;--muted:#526475;--blue:#175d83;--line:#d8e2e9;--paper:#fff;--bg:#edf2f6}*{box-sizing:border-box}body{font-family:system-ui,-apple-system,"Yu Gothic UI",Meiryo,sans-serif;line-height:1.75;background:var(--bg);color:var(--ink);margin:0;font-size:15px}main{max-width:1000px;margin:auto;padding:28px 24px 64px}header{border-top:5px solid var(--blue);padding:25px 30px;background:white;border-radius:8px;margin-bottom:16px}h1{font-size:29px;line-height:1.35;margin:6px 0 12px}h2{font-size:21px;border-bottom:1px solid var(--line);padding-bottom:8px;margin-top:0}h3{font-size:16px;margin:24px 0 8px}section,nav{background:white;border:1px solid var(--line);border-radius:8px;padding:22px 28px;margin:16px 0}p{margin:8px 0 14px}.meta{color:var(--muted);font-size:13px;letter-spacing:.03em}a{color:var(--blue)}nav a{display:inline-block;margin-right:16px}table{border-collapse:collapse;width:100%;font-size:14px;margin:12px 0}td,th{border:1px solid var(--line);padding:10px;text-align:left;vertical-align:top}th{background:#eaf1f5}code{font-family:Consolas,monospace;font-size:.92em;overflow-wrap:anywhere}.code{position:relative;margin:10px 0 18px}pre{background:#172b3b;color:#f0f6fa;padding:16px 16px 16px;overflow:auto;border-radius:6px;margin:0;line-height:1.55;tab-size:2}pre code{font-size:13px;overflow-wrap:normal}button{display:block;margin:0 0 5px auto;border:1px solid var(--line);background:white;color:var(--blue);border-radius:5px;padding:4px 12px;cursor:pointer}.warn{border-left:4px solid #b77822;background:#fff7e7;padding:12px 16px;margin:14px 0}.note{border-left:4px solid var(--blue);background:#f0f6f9;padding:12px 16px;margin:14px 0}.flow{display:flex;gap:12px;align-items:center;justify-content:center;flex-wrap:wrap;margin:18px 0}.node{padding:12px 16px;border:1px solid var(--line);background:#f4f8fa;border-radius:6px;text-align:center;min-width:150px}.arrow{font-weight:bold;color:var(--blue)}details{margin-top:14px}summary{cursor:pointer;font-weight:bold}footer{font-size:13px;color:var(--muted)}@media(max-width:600px){main{padding:12px}header,section,nav{padding:16px}h1{font-size:23px}table{font-size:12px}td,th{padding:6px}}@media print{body{background:white}main{max-width:none;padding:0}section,header,nav{border:0;padding:10px 0}button{display:none}pre{white-space:pre-wrap;color:#111;background:#f2f4f6}h2,h3{break-after:avoid}nav{display:none}}</style></head><body><main>
+<header><div class="meta">GaaS / 現地調査手順 &nbsp;·&nbsp; 2026-12-16 / v2</div><h1>GNSS監視用 Ethernet 割り当て手順</h1><p>通常通信を本体LAN（eth0）に固定し、USB-LAN（eth1）をIPアドレスなしのポートミラーリング専用にする。</p><div class="meta">対象：Raspberry Pi + NetworkManager / Netplan、TL-SG108E、GNSS主機・副機</div></header>
+<nav><a href="#overview">1. 構成</a><a href="#shell">2. シェル実行</a><a href="#verify">3. 動作確認</a><a href="#manual">4. 手動手順</a><a href="#rollback">5. 復旧</a></nav>
+<section id="overview"><h2>1. 修正方針と構成</h2><p>GaaS-02では通常通信用プロファイル netplan-eth0 にインターフェース名・MACの指定がなかったため、USB-LANにも適用されていた。通常通信を物理LANに紐付け、既存のIPv4設定は維持する。</p>
+<table><thead><tr><th>項目</th><th>修正前（2号機の事例）</th><th>修正後</th></tr></thead><tbody><tr><td>eth0 本体LAN</td><td>IPなし</td><td>192.168.39.100/24</td></tr><tr><td>eth1 USB-LAN</td><td>192.168.39.100/24</td><td>IPv4 / IPv6なし</td></tr><tr><td>wlan0</td><td>192.168.39.40/24</td><td>変更なし</td></tr><tr><td>ゲートウェイ / DNS</td><td>192.168.39.1</td><td>既存値を維持</td></tr><tr><td>HUB</td><td colspan="2">Port 5 の Ingress / Egress を Enable、Mirroring Port は 3</td></tr></tbody></table>
+<div class="flow"><div class="node">GNSS主機 .15<br>GNSS副機 .18</div><span class="arrow">⇄</span><div class="node">TL-SG108E<br>Port 8 / 7</div><span class="arrow">⇄</span><div class="node">Port 5 → eth0<br>通常通信 .100</div></div><div class="note">HUBでPort 5の送受信をPort 3へコピーし、eth1でPCAPに記録する。eth1は通常通信に使用しない。</div>
+<div class="warn"><strong>注意：</strong>設定変更中は通信が途切れる。ロボットを停止させ、現地の直接コンソールから実施する。SSHのみでの設定変更は行わない。2号機は既に設定・再起動確認済みのため、通常は確認モードのみでよい。</div></section>
+<section id="shell"><h2>2. シェルによる設定（推奨）</h2><p><a href="gnss_ethernet_setup_v2.sh" download>gnss_ethernet_setup_v2.sh</a> をRaspberry Piの <code>~/TcpCheck/</code> に配置する。HTMLとシェルを同じフォルダに保存するとリンクから開ける。末尾にシェル全文も収録。</p><p>このシェルは eth0 が非USBの物理LAN、eth1 がUSB-LAN、既存の有線LANプロファイルが手動設定の192.168.39.100/24を持つ の構成を対象とする。MACアドレスと通常通信用プロファイルのUUIDを自動取得する。2号機の netplan-eth0、13号機の Wired connection 1 の両方を想定する。候補が0件または複数なら変更せず停止する。Netplanの有線設定がnullでもNetworkManagerの設定があれば対象。</p><h3>2-1. 事前確認（設定変更なし）</h3><div class="code"><button type="button" onclick="copyCode(this)">コピー</button><pre><code>cd ~/TcpCheck
+sudo bash ./gnss_ethernet_setup_v2.sh --check</code></pre></div><p>MAC、接続プロファイル、既存IPv4・ゲートウェイ・DNS、経路、変更予定を確認する。エラー時は先に原因を確認する。eth1がDOWN/unavailableの場合はケーブル・HUB・リンクLEDを確認する。--checkはリンク未確立でも警告して終了するが、--applyは両方のリンクが確立していなければ変更しない。</p><h3>2-2. 設定適用</h3><div class="code"><button type="button" onclick="copyCode(this)">コピー</button><pre><code>sudo bash ./gnss_ethernet_setup_v2.sh --apply</code></pre></div><p>表示された設定内容を確認後、<code>APPLY</code> と入力する。バックアップを作成してから接続プロファイルを変更し、USB-LANに監視専用プロファイルを作成・有効化する。設定済みの場合は検証のみで終了する。既存の mirror-eth1 が想定外の設定なら上書きせず停止する。通常通信と監視用の自動接続優先度は999に設定し、他の同優先度の有線プロファイルがあれば停止する。eth1に通常のDHCPプロファイルが接続済みなら、確認後に監視用へ切り替える（既存プロファイルは削除しない）。固定IP等の特殊プロファイルは自動変更しない。</p><p>正常終了時は <code>SUCCESS: Ethernet assignments and routes verified.</code> または <code>Already configured. No changes made.</code> が表示される。</p><p>バックアップは <code>/root/gnss_ethernet_backup_日時_ランダム文字列/</code> に保存。復旧用 rollback.sh も生成する。自動ロールバックは行わない。</p></section>
+<section id="verify"><h2>3. 設定後・再起動後の確認</h2><div class="code"><button type="button" onclick="copyCode(this)">コピー</button><pre><code>ip -br addr
+nmcli device status
+ip route get 192.168.39.15
+ip route get 192.168.39.18
+sudo netplan get ethernets</code></pre></div><table><tr><th>確認対象</th><th>正常な状態</th></tr><tr><td>eth0</td><td>192.168.39.100/24、検出した通常通信用プロファイル（例：netplan-eth0 / Wired connection 1）</td></tr><tr><td>eth1</td><td>UP、IPなし、mirror-eth1</td></tr><tr><td>GNSSへの経路</td><td>両方とも dev eth0 src 192.168.39.100</td></tr><tr><td>Netplan</td><td>通常通信プロファイルに本体LANのMACが反映（対応環境）</td></tr></table><h3>3-1. GNSS通信の確認</h3><div class="code"><button type="button" onclick="copyCode(this)">コピー</button><pre><code>ping -I eth0 -c 4 192.168.39.15
+ping -I eth0 -c 4 192.168.39.18
+sudo ss -tanp | grep -E &#x27;(:8620|:8621)&#x27;
+sudo timeout 15s tcpdump -i eth1 -nn -c 20 \
+  &#x27;tcp and (port 8620 or port 8621)&#x27;</code></pre></div><p>制御アプリ起動後、両方のESTAB、データ（Flags [P.]）とACK（Flags [.]）が表示されることを確認。アプリ未起動時は接続拒否が出ることがある。</p><h3>3-2. 再起動試験</h3><div class="code"><button type="button" onclick="copyCode(this)">コピー</button><pre><code>sudo reboot</code></pre></div><p>再接続後、上記確認を繰り返す。キャプチャサービスを登録済みの場合は、以下も確認する。</p><div class="code"><button type="button" onclick="copyCode(this)">コピー</button><pre><code>systemctl is-active gaas-gnss-tcp-capture
+systemctl is-enabled gaas-gnss-tcp-capture
+sudo du -ah ~/TcpCheck/log/</code></pre></div><p>active / enabled と再起動後の新しいPCAPを確認。サービス未登録の場合は起動確認の対象外。通常再起動時の検証と突然の電源断時のデータ保持は別の検証である。</p></section>
+<section id="manual"><h2>4. 手動で設定する場合</h2><p>シェルを使用しない場合の手順。以下のMACと netplan-eth0 は2号機の例。ほかの機体では必ず実機のMACとプロファイル名に置き換える（13号機は Wired connection 1。空白があるため引用符で囲む）。既存 mirror-eth1 がある場合は追加せず、設定を確認する。</p><h3>4-1. 事前確認・バックアップ</h3><div class="code"><button type="button" onclick="copyCode(this)">コピー</button><pre><code>ip -br addr
+nmcli device status
+nmcli connection show
+sudo netplan get ethernets
+sudo ethtool -P eth0
+sudo ethtool -P eth1
+readlink -f /sys/class/net/eth0/device
+readlink -f /sys/class/net/eth1/device
+sudo cp -a /etc/netplan &quot;/root/netplan_backup_$(date +%Y%m%d_%H%M%S)&quot;</code></pre></div><h3>4-2. 通常通信の固定と切り替え</h3><div class="code"><button type="button" onclick="copyCode(this)">コピー</button><pre><code>sudo nmcli connection modify &quot;netplan-eth0&quot; \
+  connection.interface-name eth0 \
+  802-3-ethernet.mac-address 2c:cf:67:0a:be:bc
+
+sudo nmcli connection down &quot;netplan-eth0&quot;
+sudo nmcli connection up &quot;netplan-eth0&quot; ifname eth0</code></pre></div><p>既に自動でeth0に切り替わった場合やプロファイルがinactiveになった場合は、状態を確認し不要なdownは省略する。</p><h3>4-3. USB-LANを監視専用にする</h3><div class="code"><button type="button" onclick="copyCode(this)">コピー</button><pre><code>sudo nmcli connection add \
+  type ethernet \
+  con-name mirror-eth1 \
+  ifname eth1 \
+  802-3-ethernet.mac-address 6c:6e:07:43:63:6a \
+  ipv4.method disabled \
+  ipv6.method disabled \
+  connection.autoconnect yes
+
+sudo nmcli connection up mirror-eth1</code></pre></div><p>最後に第3章の確認を行う。Wi-Fiや既存のIP、ゲートウェイ、DNSは変更しない。</p></section>
+<section id="rollback"><h2>5. 設定に失敗した場合</h2><p>シェルが表示したバックアップのパスを確認する。ロボット停止・直接コンソールで、復旧コマンドの内容を確認してから実行する。</p><div class="code"><button type="button" onclick="copyCode(this)">コピー</button><pre><code>sudo ls -ld /root/gnss_ethernet_backup_*
+# 以下のパスは実際に表示されたものに置換
+sudo cat /root/gnss_ethernet_backup_日時_文字列/rollback.sh
+sudo bash /root/gnss_ethernet_backup_日時_文字列/rollback.sh</code></pre></div><p>変更前のプロファイルのインターフェース・MAC指定・自動接続優先度と接続先を復元し、今回新規作成した監視プロファイルのみ削除する。復旧は最善努力であり、他の変更や機器故障までは復元しない。設定ファイルのコピーも保存されるが、ディレクトリ全体の無条件上書きは行わない。</p><div class="warn">復旧処理でも通信が切断される。元の状態がeth1通常通信だった場合はその状態に戻るため、ポートミラーリングによる正常な双方向キャプチャは保証されない。</div></section>
+<section><h2>付録：シェル全文</h2><details><summary>gnss_ethernet_setup_v2.sh を表示</summary><div class="code"><button type="button" onclick="copyCode(this)">コピー</button><pre><code>#!/usr/bin/env bash
+# GaaS GNSS: bind existing static Ethernet profile to built-in LAN and prepare USB mirror NIC.
+set -Eeuo pipefail
+export LC_ALL=C
+MAIN_IF=eth0
+MIRROR_IF=eth1
+MIRROR_PROFILE=mirror-eth1
+EXPECTED_IP=192.168.39.100/24
+MODE=${1:---check}
+BACKUP=&#x27;&#x27;
+fail(){ printf &#x27;ERROR: %s\n&#x27; &quot;$*&quot; &gt;&amp;2; exit 1; }
+trap &#x27;rc=$?; printf &quot;ERROR: line %s (exit %s)\n&quot; &quot;$LINENO&quot; &quot;$rc&quot; &gt;&amp;2; if [[ -n &quot;$BACKUP&quot; ]]; then printf &quot;Backup: %s\nReview and run sudo bash %s/rollback.sh locally if needed.\n&quot; &quot;$BACKUP&quot; &quot;$BACKUP&quot; &gt;&amp;2; fi; exit &quot;$rc&quot;&#x27; ERR
+[[ $# -le 1 &amp;&amp; ( &quot;$MODE&quot; == --check || &quot;$MODE&quot; == --apply ) ]] || fail &#x27;Usage: sudo bash gnss_ethernet_setup.sh [--check|--apply]&#x27;
+[[ $EUID == 0 ]] || fail &#x27;Run with sudo.&#x27;
+for c in nmcli ip ethtool readlink awk grep; do command -v &quot;$c&quot; &gt;/dev/null || fail &quot;Missing command: $c&quot;; done
+nmcli -t -f RUNNING general | grep -qx running || fail &#x27;NetworkManager is not running.&#x27;
+for dev in &quot;$MAIN_IF&quot; &quot;$MIRROR_IF&quot;; do [[ -d /sys/class/net/$dev ]] || fail &quot;Missing interface $dev&quot;; done
+main_path=$(readlink -f /sys/class/net/$MAIN_IF/device)
+mirror_path=$(readlink -f /sys/class/net/$MIRROR_IF/device)
+[[ -d &quot;$main_path&quot; &amp;&amp; -d &quot;$mirror_path&quot; ]] || fail &#x27;Cannot identify physical devices.&#x27;
+[[ ! &quot;$main_path&quot; =~ /usb[0-9]+/ &amp;&amp; &quot;$mirror_path&quot; =~ /usb[0-9]+/ ]] || fail &#x27;Expected eth0 to be non-USB and eth1 to be USB. Verify physical interfaces.&#x27;
+mac_of(){
+  local m
+  m=$(ethtool -P &quot;$1&quot; 2&gt;/dev/null | awk &#x27;/Permanent address:/ {print tolower($3)}&#x27;) || true
+  if [[ ! &quot;$m&quot; =~ ^([0-9a-f]{2}:){5}[0-9a-f]{2}$ || &quot;$m&quot; == 00:00:00:00:00:00 ]]; then
+    # Some USB NIC drivers do not implement ETHTOOL_GPERMADDR.
+    if [[ $(cat &quot;/sys/class/net/$1/addr_assign_type&quot;) == 0 ]]; then
+      m=$(cat &quot;/sys/class/net/$1/address&quot;)
+    fi
+    if [[ ! &quot;$m&quot; =~ ^([0-9a-f]{2}:){5}[0-9a-f]{2}$ || &quot;$m&quot; == 00:00:00:00:00:00 ]]; then
+      printf &#x27;Cannot obtain permanent MAC of %s; check ethtool -P manually.\n&#x27; &quot;$1&quot; &gt;&amp;2; return 1
+    fi
+  fi
+  printf &#x27;%s\n&#x27; &quot;$m&quot;
+}
+MAIN_MAC=$(mac_of &quot;$MAIN_IF&quot;)
+MIRROR_MAC=$(mac_of &quot;$MIRROR_IF&quot;)
+[[ &quot;$MAIN_MAC&quot; != &quot;$MIRROR_MAC&quot; ]] || fail &#x27;MAC addresses are identical.&#x27;
+# Look up exact profile name, then use UUID for all changes.
+profiles(){ nmcli -t -e no -f NAME,UUID connection show | awk -F: -v n=&quot;$1&quot; &#x27;$1==n {print $2}&#x27;; }
+mirror_uuid=$(profiles &quot;$MIRROR_PROFILE&quot;)
+valid_uuid(){ [[ &quot;$1&quot; =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; }
+[[ -z &quot;$mirror_uuid&quot; ]] || valid_uuid &quot;$mirror_uuid&quot; || fail &quot;Duplicate or invalid profile: $MIRROR_PROFILE&quot;
+get(){ local v; v=$(nmcli -e no -g &quot;$2&quot; connection show uuid &quot;$1&quot;) || return; [[ &quot;$v&quot; == -- ]] &amp;&amp; v=&#x27;&#x27;; printf &#x27;%s&#x27; &quot;$v&quot;; }
+active_dev(){ nmcli -t -e no -f UUID,DEVICE connection show --active | awk -F: -v u=&quot;$1&quot; &#x27;$1==u {print $2}&#x27;; }
+active_uuid(){ nmcli -t -e no -f UUID,DEVICE connection show --active | awk -F: -v d=&quot;$1&quot; &#x27;$2==d {print $1}&#x27;; }
+# Identify the existing static profile by its UUID and IPv4, not its name.
+all_uuids=$(nmcli -t -e no -f UUID connection show)
+candidates=()
+while IFS= read -r u; do
+  valid_uuid &quot;$u&quot; || continue
+  [[ $(get &quot;$u&quot; connection.type) == 802-3-ethernet ]] || continue
+  if [[ $(get &quot;$u&quot; ipv4.method) == manual &amp;&amp; $(get &quot;$u&quot; ipv4.addresses) == &quot;$EXPECTED_IP&quot; ]]; then
+    candidates+=(&quot;$u&quot;)
+    printf &#x27;Candidate: %s (%s)\n&#x27; &quot;$(get &quot;$u&quot; connection.id)&quot; &quot;$u&quot;
+  fi
+done &lt;&lt;&lt; &quot;$all_uuids&quot;
+[[ ${#candidates[@]} == 1 ]] || fail &quot;Expected exactly one Ethernet profile with manual IP $EXPECTED_IP; found ${#candidates[@]}.&quot;
+main_uuid=${candidates[0]}
+MAIN_PROFILE=$(get &quot;$main_uuid&quot; connection.id)
+[[ &quot;$main_uuid&quot; != &quot;$mirror_uuid&quot; ]] || fail &#x27;Main and mirror profile are identical.&#x27;
+old_if=$(get &quot;$main_uuid&quot; connection.interface-name)
+old_mac=$(get &quot;$main_uuid&quot; 802-3-ethernet.mac-address)
+old_dev=$(active_dev &quot;$main_uuid&quot;)
+old_main_priority=$(get &quot;$main_uuid&quot; connection.autoconnect-priority)
+[[ $(get &quot;$main_uuid&quot; connection.type) == 802-3-ethernet ]] || fail &#x27;Main profile is not Ethernet.&#x27;
+[[ $(get &quot;$main_uuid&quot; connection.autoconnect) == yes ]] || fail &quot;Main profile autoconnect is disabled; review manually.&quot;
+[[ $(get &quot;$main_uuid&quot; ipv4.method) == manual &amp;&amp; $(get &quot;$main_uuid&quot; ipv4.addresses) == &quot;$EXPECTED_IP&quot; ]] || fail &quot;Expected existing manual IP $EXPECTED_IP; no changes made.&quot;
+[[ -z &quot;$old_dev&quot; || &quot;$old_dev&quot; == &quot;$MAIN_IF&quot; || &quot;$old_dev&quot; == &quot;$MIRROR_IF&quot; ]] || fail &quot;Main profile is active on unexpected device: $old_dev&quot;
+[[ -z &quot;$old_if&quot; || &quot;$old_if&quot; == &quot;$MAIN_IF&quot; || &quot;$old_if&quot; == &quot;$MIRROR_IF&quot; ]] || fail &#x27;Unexpected existing main interface binding.&#x27;
+[[ -z &quot;$old_mac&quot; || &quot;${old_mac,,}&quot; == &quot;$MAIN_MAC&quot; || &quot;${old_mac,,}&quot; == &quot;$MIRROR_MAC&quot; ]] || fail &#x27;Unexpected existing main MAC binding.&#x27;
+main_active=$(active_uuid &quot;$MAIN_IF&quot;)
+mirror_active=$(active_uuid &quot;$MIRROR_IF&quot;)
+[[ -z &quot;$main_active&quot; || &quot;$main_active&quot; == &quot;$main_uuid&quot; ]] || fail &#x27;eth0 is occupied by another profile.&#x27;
+other_mirror=&#x27;&#x27;
+if [[ -n &quot;$mirror_active&quot; &amp;&amp; &quot;$mirror_active&quot; != &quot;$main_uuid&quot; &amp;&amp; &quot;$mirror_active&quot; != &quot;$mirror_uuid&quot; ]]; then
+  # Replace only an ordinary DHCP/disabled Ethernet connection on the intended USB NIC.
+  [[ $(get &quot;$mirror_active&quot; connection.type) == 802-3-ethernet &amp;&amp; -z $(get &quot;$mirror_active&quot; connection.master) &amp;&amp; -z $(get &quot;$mirror_active&quot; ipv4.addresses) &amp;&amp; -z $(get &quot;$mirror_active&quot; ipv6.addresses) ]] || fail &#x27;eth1 has a non-simple profile; review manually.&#x27;
+  case $(get &quot;$mirror_active&quot; ipv4.method) in auto|disabled) ;; *) fail &#x27;eth1 has a non-DHCP IPv4 profile; review manually.&#x27;;; esac
+  case $(get &quot;$mirror_active&quot; ipv6.method) in auto|disabled|link-local|ignore) ;; *) fail &#x27;eth1 has a non-simple IPv6 profile; review manually.&#x27;;; esac
+  other_mirror=$mirror_active
+  printf &#x27;eth1 currently uses %s; apply will switch it to mirror-eth1 without deleting its old profile.\n&#x27; &quot;$(get &quot;$other_mirror&quot; connection.id)&quot;
+fi
+# Both target profiles will use maximum autoconnect priority. Do not compete with
+# another equally prioritized Ethernet profile (conservative even if bound elsewhere).
+while IFS= read -r u; do
+  valid_uuid &quot;$u&quot; || continue
+  [[ &quot;$u&quot; != &quot;$main_uuid&quot; &amp;&amp; &quot;$u&quot; != &quot;$mirror_uuid&quot; ]] || continue
+  [[ $(get &quot;$u&quot; connection.type) == 802-3-ethernet ]] || continue
+  if [[ $(get &quot;$u&quot; connection.autoconnect) == yes &amp;&amp; $(get &quot;$u&quot; connection.autoconnect-priority) == 999 ]]; then
+    fail &quot;Other Ethernet profile has maximum autoconnect priority: $(get &quot;$u&quot; connection.id). Review manually.&quot;
+  fi
+done &lt;&lt;&lt; &quot;$all_uuids&quot;
+old_mirror_dev=&#x27;&#x27;
+old_mirror_priority=&#x27;&#x27;
+if [[ -n &quot;$mirror_uuid&quot; ]]; then
+  mm=$(get &quot;$mirror_uuid&quot; 802-3-ethernet.mac-address)
+  old_mirror_dev=$(active_dev &quot;$mirror_uuid&quot;)
+  old_mirror_priority=$(get &quot;$mirror_uuid&quot; connection.autoconnect-priority)
+  [[ $(get &quot;$mirror_uuid&quot; connection.type) == 802-3-ethernet &amp;&amp; $(get &quot;$mirror_uuid&quot; connection.interface-name) == &quot;$MIRROR_IF&quot; &amp;&amp; &quot;${mm,,}&quot; == &quot;$MIRROR_MAC&quot; &amp;&amp; $(get &quot;$mirror_uuid&quot; ipv4.method) == disabled &amp;&amp; $(get &quot;$mirror_uuid&quot; ipv6.method) == disabled &amp;&amp; $(get &quot;$mirror_uuid&quot; connection.autoconnect) == yes ]] || fail &#x27;Existing mirror-eth1 differs from intended configuration. Review manually; not overwritten.&#x27;
+  [[ -z &quot;$old_mirror_dev&quot; || &quot;$old_mirror_dev&quot; == &quot;$MIRROR_IF&quot; ]] || fail &#x27;Mirror profile active on unexpected device.&#x27;
+fi
+printf &#x27;\nDevice / permanent MAC / current profile\n%s  %s  %s\n%s  %s  %s\n&#x27; &quot;$MAIN_IF&quot; &quot;$MAIN_MAC&quot; &quot;${main_active:-none}&quot; &quot;$MIRROR_IF&quot; &quot;$MIRROR_MAC&quot; &quot;${mirror_active:-none}&quot;
+printf &#x27;Main profile: %s (%s), active on %s\n&#x27; &quot;$MAIN_PROFILE&quot; &quot;$main_uuid&quot; &quot;${old_dev:-none}&quot;
+printf &#x27;Current binding: interface=%s MAC=%s\n&#x27; &quot;${old_if:-unset}&quot; &quot;${old_mac:-unset}&quot;
+nmcli -f ipv4.method,ipv4.addresses,ipv4.gateway,ipv4.dns,connection.autoconnect connection show uuid &quot;$main_uuid&quot;
+ip -br addr
+printf &#x27;\nPlan: bind %s to %s / %s; keep IPv4, gateway, DNS and Wi-Fi settings; configure %s with IPv4/IPv6 disabled; set both target autoconnect priorities to 999.\n&#x27; &quot;$MAIN_PROFILE&quot; &quot;$MAIN_IF&quot; &quot;$MAIN_MAC&quot; &quot;$MIRROR_IF&quot;
+mirror_carrier=$(nmcli -e no -g WIRED-PROPERTIES.CARRIER device show &quot;$MIRROR_IF&quot;)
+main_carrier=$(nmcli -e no -g WIRED-PROPERTIES.CARRIER device show &quot;$MAIN_IF&quot;)
+printf &#x27;Carrier: %s=%s, %s=%s\n&#x27; &quot;$MAIN_IF&quot; &quot;$main_carrier&quot; &quot;$MIRROR_IF&quot; &quot;$mirror_carrier&quot;
+if [[ &quot;$mirror_carrier&quot; != on || &quot;$main_carrier&quot; != on ]]; then
+  printf &#x27;WARNING: Ethernet carrier not ready. Connect both LAN cables to the hub before --apply.\n&#x27; &gt;&amp;2
+fi
+if [[ &quot;$MODE&quot; == --check ]]; then
+  ip -4 route get 192.168.39.15 || true
+  ip -4 route get 192.168.39.18 || true
+  printf &#x27;CHECK ONLY: No settings changed. (Check carrier before applying.)\n&#x27;; exit 0; fi
+verify(){
+  local r host
+  ip -br addr
+  nmcli device status
+  [[ $(active_dev &quot;$main_uuid&quot;) == &quot;$MAIN_IF&quot; &amp;&amp; $(active_dev &quot;$mirror_uuid&quot;) == &quot;$MIRROR_IF&quot; ]] || return 1
+  ip -4 -o addr show dev &quot;$MAIN_IF&quot; | awk &#x27;{print $4}&#x27; | grep -Fxq &quot;$EXPECTED_IP&quot; || return 1
+  [[ -z $(ip -o addr show dev &quot;$MIRROR_IF&quot; | awk &#x27;$3==&quot;inet&quot; || $3==&quot;inet6&quot; {print}&#x27;) ]] || return 1
+  for host in 192.168.39.15 192.168.39.18; do
+    r=$(ip -4 route get &quot;$host&quot;) || return 1
+    printf &#x27;%s\n&#x27; &quot;$r&quot;
+    [[ &quot; $r &quot; == *&quot; dev $MAIN_IF &quot;* &amp;&amp; &quot; $r &quot; == *&quot; src ${EXPECTED_IP%/*} &quot;* ]] || return 1
+  done
+}
+if [[ &quot;$old_main_priority&quot; == 999 &amp;&amp; &quot;$old_mirror_priority&quot; == 999 &amp;&amp; &quot;$old_if&quot; == &quot;$MAIN_IF&quot; &amp;&amp; &quot;${old_mac,,}&quot; == &quot;$MAIN_MAC&quot; &amp;&amp; &quot;$old_dev&quot; == &quot;$MAIN_IF&quot; &amp;&amp; -n &quot;$mirror_uuid&quot; &amp;&amp; &quot;$old_mirror_dev&quot; == &quot;$MIRROR_IF&quot; ]]; then
+  verify || fail &#x27;Already configured, but live verification failed.&#x27;
+  printf &#x27;Already configured. No changes made.\n&#x27;; exit 0
+fi
+[[ &quot;$mirror_carrier&quot; == on &amp;&amp; &quot;$main_carrier&quot; == on ]] || fail &#x27;Both Ethernet links must be up before applying. No changes made.&#x27;
+[[ -t 0 &amp;&amp; -t 1 ]] || fail &#x27;Interactive local console required.&#x27;
+[[ -z ${SSH_CONNECTION:-}${SSH_CLIENT:-}${SSH_TTY:-} ]] || fail &#x27;Do not apply over SSH. Use local console.&#x27;
+printf &#x27;\nWARNING: Stop robot operation. Network may disconnect. Use a local console.\nType APPLY to proceed: &#x27;
+read -r answer
+[[ &quot;$answer&quot; == APPLY ]] || { printf &#x27;Cancelled. No settings changed.\n&#x27;; exit 0; }
+umask 077
+BACKUP=$(mktemp -d &quot;/root/gnss_ethernet_backup_$(date +%Y%m%d_%H%M%S)_XXXXXX&quot;)
+[[ ! -d /etc/netplan ]] || cp -a /etc/netplan &quot;$BACKUP/netplan&quot;
+[[ ! -d /etc/NetworkManager/system-connections ]] || cp -a /etc/NetworkManager/system-connections &quot;$BACKUP/system-connections&quot;
+nmcli connection show uuid &quot;$main_uuid&quot; &gt; &quot;$BACKUP/main_profile.txt&quot;
+nmcli connection show --active &gt; &quot;$BACKUP/active_before.txt&quot;
+ip -br addr &gt; &quot;$BACKUP/addresses_before.txt&quot;
+ip route show table all &gt; &quot;$BACKUP/routes_before.txt&quot;
+created=no
+if [[ -z &quot;$mirror_uuid&quot; ]]; then mirror_uuid=$(cat /proc/sys/kernel/random/uuid); created=yes; fi
+# Generate recovery commands before touching network. Existing mirror profile is not deleted.
+{
+  printf &#x27;#!/usr/bin/env bash\nset -u\n# Run only on the local console, robot stopped.\n&#x27;
+  printf &#x27;nmcli connection down uuid %q || true\n&#x27; &quot;$main_uuid&quot;
+  if [[ &quot;$created&quot; == yes ]]; then
+    printf &#x27;if nmcli connection show uuid %q &gt;/dev/null 2&gt;&amp;1; then\n  nmcli connection delete uuid %q || exit 1\nfi\n&#x27; &quot;$mirror_uuid&quot; &quot;$mirror_uuid&quot;
+  else
+    if [[ -z &quot;$old_mirror_dev&quot; ]]; then printf &#x27;nmcli connection down uuid %q || true\n&#x27; &quot;$mirror_uuid&quot;; fi
+    printf &#x27;nmcli connection modify uuid %q connection.autoconnect-priority %q || exit 1\n&#x27; &quot;$mirror_uuid&quot; &quot;$old_mirror_priority&quot;
+  fi
+  printf &#x27;nmcli connection modify uuid %q connection.interface-name %q 802-3-ethernet.mac-address %q connection.autoconnect-priority %q || exit 1\n&#x27; &quot;$main_uuid&quot; &quot;$old_if&quot; &quot;$old_mac&quot; &quot;$old_main_priority&quot;
+  if [[ -n &quot;$old_dev&quot; ]]; then printf &#x27;nmcli -w 30 connection up uuid %q ifname %q || exit 1\n&#x27; &quot;$main_uuid&quot; &quot;$old_dev&quot;; fi
+  if [[ -n &quot;$old_mirror_dev&quot; ]]; then printf &#x27;nmcli -w 30 connection up uuid %q ifname %q || exit 1\n&#x27; &quot;$mirror_uuid&quot; &quot;$old_mirror_dev&quot;; fi
+  if [[ -n &quot;$other_mirror&quot; ]]; then printf &#x27;nmcli -w 30 connection up uuid %q ifname %q || exit 1\n&#x27; &quot;$other_mirror&quot; &quot;$MIRROR_IF&quot;; fi
+  printf &#x27;ip -br addr\nnmcli device status\n&#x27;
+} &gt; &quot;$BACKUP/rollback.sh&quot;
+chmod 700 &quot;$BACKUP/rollback.sh&quot;
+printf &#x27;Backup and rollback: %s\n&#x27; &quot;$BACKUP&quot;
+nmcli connection modify uuid &quot;$main_uuid&quot; connection.interface-name &quot;$MAIN_IF&quot; 802-3-ethernet.mac-address &quot;$MAIN_MAC&quot; connection.autoconnect-priority 999
+# A profile may be deactivated by NetworkManager after changing its binding.
+if [[ -n $(active_dev &quot;$main_uuid&quot;) &amp;&amp; $(active_dev &quot;$main_uuid&quot;) != &quot;$MAIN_IF&quot; ]]; then nmcli -w 30 connection down uuid &quot;$main_uuid&quot;; fi
+if [[ $(active_dev &quot;$main_uuid&quot;) != &quot;$MAIN_IF&quot; ]]; then nmcli -w 30 connection up uuid &quot;$main_uuid&quot; ifname &quot;$MAIN_IF&quot;; fi
+if [[ &quot;$created&quot; == yes ]]; then
+  nmcli connection add type ethernet con-name &quot;$MIRROR_PROFILE&quot; ifname &quot;$MIRROR_IF&quot; connection.uuid &quot;$mirror_uuid&quot; 802-3-ethernet.mac-address &quot;$MIRROR_MAC&quot; ipv4.method disabled ipv6.method disabled connection.autoconnect yes connection.autoconnect-priority 999
+else
+  nmcli connection modify uuid &quot;$mirror_uuid&quot; connection.autoconnect-priority 999
+fi
+if [[ $(active_dev &quot;$mirror_uuid&quot;) != &quot;$MIRROR_IF&quot; ]]; then nmcli -w 30 connection up uuid &quot;$mirror_uuid&quot; ifname &quot;$MIRROR_IF&quot;; fi
+if ! verify; then printf &#x27;Live verification failed. Review settings or use local rollback: sudo bash %s/rollback.sh\n&#x27; &quot;$BACKUP&quot; &gt;&amp;2; exit 1; fi
+printf &#x27;\nSUCCESS: Ethernet assignments and routes verified.\nBackup: %s\n&#x27; &quot;$BACKUP&quot;
+printf &#x27;Next: verify GNSS TCP / mirrored ACK, then reboot and verify again.\n&#x27;
+</code></pre></div></details><p class="meta">検証範囲：2号機で手動設定・再起動・双方向キャプチャが確認済み。今回作成したシェルはBash構文チェック済みで、実機での自動実行・復旧は未検証。</p><p class="meta">参考：<a href="https://networkmanager.pages.freedesktop.org/NetworkManager/NetworkManager/nm-settings-nmcli.html">NetworkManager 設定リファレンス</a> / <a href="https://netplan.readthedocs.io/en/stable/netplan-everywhere/">Netplan と NetworkManager の統合</a></p></section><footer>GaaS / GNSS通信調査 — Ethernet設定専用の補足手順書</footer></main><script>async function copyCode(b){const s=b.parentElement.querySelector('code').textContent;try{await navigator.clipboard.writeText(s)}catch(e){const t=document.createElement('textarea');t.value=s;document.body.appendChild(t);t.select();if(!document.execCommand('copy')){t.remove();alert('コピーできないため、コードを選択してコピーしてください。');return}t.remove()}const old=b.textContent;b.textContent='コピー済み';setTimeout(()=>b.textContent=old,1200)}</script></body></html>
