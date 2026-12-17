@@ -11,7 +11,7 @@ ExecStart=/bin/bash /usr/local/bin/gnss_monitor_2.sh
 Restart=on-failure
 RestartSec=10
 KillMode=control-group
-TimeoutStopSec=20
+TimeoutStopSec=600
 Nice=5
 
 [Install]
